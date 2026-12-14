@@ -130,16 +130,18 @@ DIR_USER="$(python3 -c "import json;s=json.load(open('$TMP/spec.json'));print([u
 # Preuve par capture : un fichier contenant un mot repere est envoye sur le partage
 # pendant que srv capture le trafic SMB (tcpdump). Si le mot apparait dans la capture,
 # le contenu circule en clair ; s'il n'apparait pas, il est chiffre.
-capture(){  # capture partage -> fichier de capture texte
-    local repere="REPERE-$$-$2" f="$TMP/doc-$2.txt"
+capture(){  # capture utilisateur partage -> nombre de paquets et de mots reperes captures
+    local repere="REPERE-$$-$2" f="$TMP/doc-$2.txt" c="$TMP/cap-$2"
     for i in $(seq 1 30); do echo "$repere ligne $i"; done > "$f"
-    timeout 25 ssh -n "${SSHO[@]}" "$SSH_USER@$SRV" \
-        "timeout 12 sudo -n /usr/bin/tcpdump -i enp0s8 -U -A -s 0 'tcp port 445 and host $CLI_IP' 2>/dev/null" > "$TMP/cap-$2" &
+    timeout 60 ssh -n "${SSHO[@]}" "$SSH_USER@$SRV" \
+        "timeout 30 sudo -n /usr/bin/tcpdump -l -n -i enp0s8 -A -s 0 'tcp port 445 and host $CLI_IP' 2>&1" > "$c" &
     local pid=$!
-    sleep 4
+    # attendre que tcpdump ait vraiment demarre sur srv (au plus 20 s)
+    for i in $(seq 1 40); do grep -q 'listening on' "$c" && break; sleep 0.5; done
     smb "$1" "$2" "put $f preuve-$$.txt; del preuve-$$.txt" >/dev/null
-    wait "$pid" 2>/dev/null
-    echo "paquets=$(grep -c ' IP ' "$TMP/cap-$2") repere=$(grep -c "$repere" "$TMP/cap-$2")"
+    sleep 2
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    echo "paquets=$(grep -c ' IP ' "$c") repere=$(grep -c "$repere" "$c")"
 }
 CAP_PROJ="$(capture "$DIR_USER" projets)"
 CAP_DIR="$(capture "$DIR_USER" direction)"
