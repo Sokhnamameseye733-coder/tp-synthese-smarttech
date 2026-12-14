@@ -29,8 +29,13 @@ verifie(){
 }
 egal(){ [ "$1" = "$2" ] || { echo "obtenu : '$1', attendu : '$2'"; return 1; }; }
 smb(){  # smb utilisateur partage commandes [options...]
-    local u="$1" p="$2" c="$3"; shift 3
-    out="$(smbclient -A "$TMP/auth-$u" "//$SRV/$p" -c "$c" "$@" 2>&1 </dev/null)"; local rc=$?
+    local u="$1" p="$2" c="$3" essai out rc; shift 3
+    # une seule nouvelle tentative, uniquement si la connexion reseau a ete coupee
+    for essai in 1 2; do
+        out="$(smbclient -A "$TMP/auth-$u" "//$SRV/$p" -c "$c" "$@" 2>&1 </dev/null)"; rc=$?
+        grep -q "NT_STATUS_CONNECTION_DISCONNECTED\|NT_STATUS_IO_TIMEOUT" <<<"$out" || break
+        sleep 2
+    done
     echo "$out"
     [ $rc -eq 0 ] && ! grep -q "NT_STATUS_" <<<"$out"
 }
