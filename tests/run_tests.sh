@@ -66,7 +66,7 @@ verifie "srv : port 139 (NetBIOS) ferme" 1 nc -z -w 3 "$SRV" 139
 verifie "pc-win : port 445 ouvert" 0 nc -z -w 3 pc-win.glsi.lan 445
 
 titre "5. Configuration de securite (lue sur srv)"
-param(){ ssh "${SSHO[@]}" "$SSH_USER@$SRV" "testparm -s --parameter-name='$1' 2>/dev/null"; }
+param(){ ssh -n "${SSHO[@]}" "$SSH_USER@$SRV" "testparm -s --parameter-name='$1' 2>/dev/null"; }
 verifie "Samba : SMB3 minimum"            0 egal "$(param 'server min protocol')" SMB3
 verifie "Samba : signature obligatoire"   0 egal "$(param 'server signing')" required
 verifie "Samba : aucun invite"            0 egal "$(param 'map to guest')" Never
@@ -130,10 +130,11 @@ DIR_USER="$(python3 -c "import json;s=json.load(open('$TMP/spec.json'));print([u
 # Une session est ouverte quelques secondes sur le partage ; pendant ce temps,
 # smbstatus (sur srv) indique si la connexion est chiffree et signee.
 observe(){  # observe utilisateur partage -> sortie de smbstatus pendant la connexion
-    (sleep 6; echo quit) | smbclient -A "$TMP/auth-$1" "//$SRV/$2" >/dev/null 2>&1 &
+    ( (sleep 6; echo quit) | timeout 15 smbclient -A "$TMP/auth-$1" "//$SRV/$2" >/dev/null 2>&1 ) </dev/null &
+    local pid=$!
     sleep 3
-    ssh "${SSHO[@]}" "$SSH_USER@$SRV" "sudo -n /usr/bin/smbstatus" 2>&1
-    wait
+    timeout 15 ssh -n "${SSHO[@]}" "$SSH_USER@$SRV" "sudo -n /usr/bin/smbstatus" 2>&1
+    wait "$pid" 2>/dev/null
 }
 observe "$DIR_USER" direction > "$TMP/st-dir"
 observe "$DIR_USER" projets  > "$TMP/st-proj"

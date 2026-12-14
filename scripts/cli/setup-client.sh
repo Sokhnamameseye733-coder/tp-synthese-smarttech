@@ -10,6 +10,7 @@ POINT=/mnt/direction-win
 
 echo "== Paquets (necessite un acces Internet temporaire) =="
 if ! command -v smbclient >/dev/null || ! command -v mount.cifs >/dev/null; then
+    apt-get update
     apt-get install -y smbclient cifs-utils dnsutils netcat-openbsd tcpdump python3
 fi
 
