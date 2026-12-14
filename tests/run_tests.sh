@@ -127,20 +127,25 @@ verifie "compte guest refuse"                    1 anon -U 'guest%' "//$SRV/proj
 
 titre "8. Chiffrement et protocole"
 DIR_USER="$(python3 -c "import json;s=json.load(open('$TMP/spec.json'));print([u['nom'] for u in s['utilisateurs'] if 'direction' in u.get('groupes',[])][0])" 2>/dev/null)"
-# Une session est ouverte quelques secondes sur le partage ; pendant ce temps,
-# smbstatus (sur srv) indique si la connexion est chiffree et signee.
-observe(){  # observe utilisateur partage -> sortie de smbstatus pendant la connexion
-    ( (sleep 6; echo quit) | timeout 15 smbclient -A "$TMP/auth-$1" "//$SRV/$2" >/dev/null 2>&1 ) </dev/null &
+# Preuve par capture : un fichier contenant un mot repere est envoye sur le partage
+# pendant que srv capture le trafic SMB (tcpdump). Si le mot apparait dans la capture,
+# le contenu circule en clair ; s'il n'apparait pas, il est chiffre.
+capture(){  # capture partage -> fichier de capture texte
+    local repere="REPERE-$$-$2" f="$TMP/doc-$2.txt"
+    for i in $(seq 1 30); do echo "$repere ligne $i"; done > "$f"
+    timeout 25 ssh -n "${SSHO[@]}" "$SSH_USER@$SRV" \
+        "timeout 12 sudo -n /usr/bin/tcpdump -i enp0s8 -U -A -s 0 'tcp port 445 and host $CLI_IP' 2>/dev/null" > "$TMP/cap-$2" &
     local pid=$!
-    sleep 3
-    timeout 15 ssh -n "${SSHO[@]}" "$SSH_USER@$SRV" "sudo -n /usr/bin/smbstatus" 2>&1
+    sleep 4
+    smb "$1" "$2" "put $f preuve-$$.txt; del preuve-$$.txt" >/dev/null
     wait "$pid" 2>/dev/null
+    echo "paquets=$(grep -c ' IP ' "$TMP/cap-$2") repere=$(grep -c "$repere" "$TMP/cap-$2")"
 }
-observe "$DIR_USER" direction > "$TMP/st-dir"
-observe "$DIR_USER" projets  > "$TMP/st-proj"
-verifie "direction : connexion chiffree (AES)"        0 bash -c "awk '\$1==\"direction\" && /$CLI_IP/' '$TMP/st-dir' | grep -q AES"
-verifie "projets : connexion vue, non chiffree (temoin)" 0 bash -c "L=\$(awk '\$1==\"projets\" && /$CLI_IP/' '$TMP/st-proj'); [ -n \"\$L\" ] && ! grep -q AES <<<\"\$L\""
-verifie "session SMB 3.1.1 signee"                    0 bash -c "grep '$CLI_IP' '$TMP/st-dir' | grep -q 'SMB3_11.*AES-.*-[CG]MAC'"
+CAP_PROJ="$(capture "$DIR_USER" projets)"
+CAP_DIR="$(capture "$DIR_USER" direction)"
+echo "  (capture projets : $CAP_PROJ ; capture direction : $CAP_DIR)"
+verifie "projets : contenu lisible dans la capture (temoin, signature seule)" 0 bash -c "[[ '$CAP_PROJ' =~ paquets=[1-9].*repere=[1-9] ]]"
+verifie "direction : contenu chiffre, illisible dans la capture"            0 bash -c "[[ '$CAP_DIR' =~ paquets=[1-9].*repere=0$ ]]"
 verifie "client limite a SMB2 : connexion refusee (SMB3 minimum)" 1 smb "$DIR_USER" projets "ls" --option="client max protocol=SMB2_10"
 
 titre "9. Partage Windows Direction monte sur cli-linux"

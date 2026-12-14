@@ -48,8 +48,8 @@ systemctl disable --now nmbd 2>/dev/null || true
 systemctl enable smbd >/dev/null 2>&1
 systemctl restart smbd
 systemctl is-active smbd
-# Les tests de cli-linux lisent smbstatus par SSH : seule cette commande est permise sans mot de passe
-echo "$ADMIN ALL=(root) NOPASSWD: /usr/bin/smbstatus" > /etc/sudoers.d/smarttech-smbstatus
+# Les tests de cli-linux lancent smbstatus et tcpdump sur srv par SSH : seules ces commandes sont permises sans mot de passe
+echo "$ADMIN ALL=(root) NOPASSWD: /usr/bin/smbstatus, /usr/bin/tcpdump" > /etc/sudoers.d/smarttech-smbstatus
 chmod 440 /etc/sudoers.d/smarttech-smbstatus
 visudo -cf /etc/sudoers.d/smarttech-smbstatus
 
